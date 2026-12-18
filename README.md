@@ -1,6 +1,6 @@
 # Codex + 官方 CC Switch 双容器部署（试验版）
 
-调查日期：2026-12-18。适合飞牛 NAS / Debian / Ubuntu 的 AMD64 或 ARM64 Docker 主机。
+调查日期：2026-12-18。适合飞牛 NAS / Debian / Ubuntu 的 AMD64 Docker 主机。
 **这是经过上游源码核查的可部署候选方案，不是已完成端到端实测的成品。** 不承诺手机端第三方模型或额度耗尽后的跨模型发送必定可用。
 
 ## 1. 设计
@@ -33,7 +33,9 @@ Codex 独占 /workspace（任务工作区）
 
 ## 2. 首次安装（先验证官方远控，再开启聚合）
 
-解压后 cd 到本目录。宿主机需 Docker Compose v2、BuildKit、能访问 GHCR/GitHub/Debian 镜像源、OpenAI 官方服务与自己使用的供应商。
+解压后 cd 到本目录。宿主机需 Docker Compose v2，并能访问 GHCR、OpenAI 官方服务与配置的供应商。
+
+GitHub Actions 把官方 Linux 安装包封装为 AMD64 容器镜像。GHCR 包默认私有，可用具有 `read:packages` 权限的令牌登录 GHCR。也可以下载该次 Actions 的 `ccswitch-image` 制品，在 NAS 上执行 `docker load -i ccswitch-image.tar.gz`，跳过拉取 CC Switch 的命令。
 
 ```sh
 ./prepare.sh
@@ -42,7 +44,7 @@ sudo chown -R 1000:1000 data/codex data/ccswitch-home workspace
 sudo chmod 700 data/codex data/ccswitch-home data/ccswitch-home/.vnc
 docker compose config -q
 docker compose pull codex
-docker compose build ccswitch
+docker compose pull ccswitch
 ```
 
 如果宿主机登录用户不是 1000，需要用能读写这些目录的授权用户处理备份或导入。不要对 NAS 根目录 chown。SQLite 目录放 NAS 本地文件系统，而非 SMB/NFS 网络挂载。保持 .env、data、workspace、backups 私有。
@@ -52,7 +54,7 @@ docker compose build ccswitch
 ```sh
 docker compose run --rm --no-deps --entrypoint codex-bootstrap codex device-auth
 docker compose run --rm --no-deps --entrypoint codex codex login status
-docker compose up -d codex
+WAIT_FOR_PROXY=0 docker compose up -d --no-deps codex
 docker compose logs --tail=60 codex
 docker compose exec codex codex remote-control pair
 ```
@@ -81,7 +83,7 @@ CC Switch 原生 GUI 里操作：
 3. Codex 页面添加 OpenAI Official 与自己授权使用的第三方供应商。官方为默认；其余添加到聚合成员，每家配置真实模型 ID、上游 API 格式、能力和上下文窗口。CLIProxyAPI 在其他机器时填实际可达地址，不能填 Codex 容器的 localhost。
 4. 实际点击「切换到聚合」而不是只点聚合标签。保留官方登录，暂停官方登录保持关闭，默认保留官方额度保护。
 5. 初步先不开会话合一，测试聚合+官方远控（此时带官方登录的聚合一般保持 openai provider 桶）。
-6. 设置 .env 中 WAIT_FOR_PROXY=1，重建 Codex：
+6. 确认 .env 中 WAIT_FOR_PROXY=1，重建 Codex：
    ```sh
    docker compose up -d --force-recreate codex
    docker compose logs --tail=60 codex
@@ -118,7 +120,7 @@ docker compose up -d codex
 推荐工作流：
 - `./backup.sh` 冷备份，停止双方。
 - 仅升级 Codex：修改 .env 的 CODEX_IMAGE 为确认已发布的版本；`docker compose pull codex`。先启动原 CC Switch，确认聚合恢复，再 `docker compose up -d codex`。CC Switch 镜像不变。
-- 仅升级 CC Switch：修改 .env 的 CCSWITCH_VERSION；`docker compose build ccswitch`，`docker compose up -d ccswitch`；等聚合恢复、任何自动迁移完成后 `docker compose up -d codex`。Codex 镜像不变。
+- 仅升级 CC Switch：修改 .env 的 CCSWITCH_IMAGE；`docker compose pull ccswitch`，`docker compose up -d ccswitch`；等聚合恢复、任何自动迁移完成后 `docker compose up -d codex`。Codex 镜像不变。
 - 仅添加/删除聚合模型：先停 Codex，再在 CC Switch 修改，确认配置及目录更新，启动 Codex。不要在 GUI 内点“重启 Codex daemon”，它与实际 Codex 服务分属不同容器、PID namespace。
 - 已加载目录中选择另一模型：通常不用重新启动；验证手机 picker 实际支持。路由模式的供应商热切换不等同于聚合目录热加载。
 - 独立更新在技术上可 `docker compose up -d --no-deps codex` 或 `docker compose up -d --no-deps ccswitch`；但因为共享文件与可能的自动历史迁移，不建议在另一方有任务时热重建。
@@ -173,6 +175,4 @@ docker compose up -d codex
 - 官方 headless 请求仍开放：https://github.com/farion1231/cc-switch/issues/7658
 - 其他镜像：Laliet/cc-switch-web、zuoliangyu/cc-switch-web、SaladDay/cc-switch-cli 是不同移植实现；未确认精准同步 v4.0.56 聚合、登录保留和迁移。因此不选作基准版本，而是复用官方桌面 .deb。
 
-## 7. 本次验证程度
-
-已阅读上游公开源码 / tag 文档 / 镜像定义；已编写 Compose、CC Switch Dockerfile、入口、防护脚本及流程。当前执行环境无 Docker CLI/daemon，未实际拉镜像、构建 CC Switch、使用真实账号配对或向模型供应商发送请求。仅执行 Python YAML 与 shell 语法静态检查，尚未进行真实 docker compose config 校验。请按分阶段验收，不要直接迁移生产历史。
+AMD64 镜像已经通过 GitHub Actions 构建并发布。账号授权、远控配对及跨供应商请求仍需在部署后验证。

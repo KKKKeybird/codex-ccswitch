@@ -9,4 +9,4 @@ if [[ ! -f .env ]]; then cp .env.example .env; fi
 if [[ "$(id -u)" != 1000 ]]; then
   echo 'Run: sudo chown -R 1000:1000 data/codex data/ccswitch-home workspace'
 fi
-echo 'Next: follow README, build CC Switch and set VNC password before launching it.'
+echo 'Next: follow README, pull the CC Switch image and set VNC password before launching it.'
