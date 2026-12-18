@@ -1,0 +1,69 @@
+name: codex-ccswitch
+services:
+  codex:
+    image: ${CODEX_IMAGE:-ghcr.io/icoretech/codex-docker:0.178.0}
+    hostname: codex-nas
+    init: true
+    user: "1000:1000"
+    working_dir: /workspace
+    entrypoint: ["/bin/bash", "/usr/local/bin/codex-start.sh"]
+    command: []
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    stop_grace_period: 40s
+    environment:
+      HOME: /home/codex
+      CODEX_HOME: /home/codex/.codex
+      WAIT_FOR_PROXY: ${WAIT_FOR_PROXY:-1}
+      TZ: Asia/Shanghai
+      HTTP_PROXY: http://host.docker.internal:7890
+      HTTPS_PROXY: http://host.docker.internal:7890
+      http_proxy: http://host.docker.internal:7890
+      https_proxy: http://host.docker.internal:7890
+      NO_PROXY: localhost,127.0.0.1,::1,ccswitch,host.docker.internal
+      no_proxy: localhost,127.0.0.1,::1,ccswitch,host.docker.internal
+    extra_hosts:
+      - host.docker.internal:172.29.0.1
+    depends_on:
+      ccswitch:
+        condition: service_started
+    volumes:
+      - ./data/codex:/home/codex/.codex
+      - ./workspace:/workspace
+      - ./codex-start.sh:/usr/local/bin/codex-start.sh:ro
+    networks: [agent]
+
+  ccswitch:
+    image: ${CCSWITCH_IMAGE:-ghcr.io/kkkkeybird/codex-ccswitch:ccswitch-v4.0.56}
+    init: true
+    user: "1000:1000"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      HOME: /home/codex
+      TZ: Asia/Shanghai
+      HTTP_PROXY: http://host.docker.internal:7890
+      HTTPS_PROXY: http://host.docker.internal:7890
+      http_proxy: http://host.docker.internal:7890
+      https_proxy: http://host.docker.internal:7890
+      DISPLAY: ":99"
+      WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    shm_size: 256m
+    volumes:
+      - ./data/ccswitch-home:/home/codex
+      - ./data/codex:/home/codex/.codex
+    ports:
+      - "127.0.0.1:${CCSWITCH_WEB_PORT:-6080}:6080"
+    extra_hosts:
+      - host.docker.internal:172.29.0.1
+    networks: [agent]
+
+networks:
+  agent:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16
+          gateway: 172.29.0.1

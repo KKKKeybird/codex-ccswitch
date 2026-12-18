@@ -1,0 +1,96 @@
+name: Publish CC Switch image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ccswitch/**"
+      - ".github/workflows/publish-ccswitch.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CC Switch release version
+        required: false
+        default: "4.0.56"
+      sha256:
+        description: SHA256 of the official Linux .deb asset
+        required: false
+        default: "0d82f0543d08da2794a6e6538d01a81e3c987601fe6bf82565560a0c44aab4ff"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Resolve release inputs
+        id: release
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_SHA256: ${{ github.event.inputs.sha256 }}
+        shell: bash
+        run: |
+          version="${INPUT_VERSION:-$(sed -n 's/^ARG CCSWITCH_VERSION=//p' ccswitch/Dockerfile)}"
+          sha256="${INPUT_SHA256:-$(sed -n 's/^ARG CCSWITCH_SHA256=//p' ccswitch/Dockerfile)}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/kkkkeybird/codex-ccswitch
+          tags: |
+            type=raw,value=ccswitch-v${{ steps.release.outputs.version }}
+            type=raw,value=ccswitch-latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/KKKKeybird/codex-ccswitch
+            org.opencontainers.image.description=Official CC Switch Linux desktop packaged for private NAS access
+
+      - name: Build and publish
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ccswitch
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CCSWITCH_VERSION=${{ steps.release.outputs.version }}
+            CCSWITCH_SHA256=${{ steps.release.outputs.sha256 }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+
+      - name: Export the published image for private deployments
+        env:
+          IMAGE: ghcr.io/kkkkeybird/codex-ccswitch:ccswitch-v${{ steps.release.outputs.version }}
+        run: |
+          set -o pipefail
+          docker pull --platform linux/amd64 "$IMAGE"
+          docker save "$IMAGE" | gzip -1 > "$RUNNER_TEMP/ccswitch-image.tar.gz"
+
+      - name: Upload deployment image
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccswitch-image
+          path: ${{ runner.temp }}/ccswitch-image.tar.gz
+          compression-level: 0
+          retention-days: 7
