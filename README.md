@@ -35,7 +35,7 @@ Codex 独占 /workspace（任务工作区）
 
 解压后 cd 到本目录。宿主机需 Docker Compose v2，并能访问 GHCR、OpenAI 官方服务与配置的供应商。
 
-GitHub Actions 把官方 Linux 安装包封装为 AMD64 容器镜像。GHCR 包默认私有，可用具有 `read:packages` 权限的令牌登录 GHCR。也可以下载该次 Actions 的 `ccswitch-image` 制品，在 NAS 上执行 `docker load -i ccswitch-image.tar.gz`，跳过拉取 CC Switch 的命令。
+GitHub Actions 每天检查两次 CC Switch 的上游稳定版，按 GitHub Release 提供的 SHA-256 校验 AMD64 安装包，发布版本标签 `ccswitch-v<版本>` 和滚动标签 `ccswitch-latest`。默认 Compose 固定使用已选定的版本。需要跟随最新镜像时，将 `.env` 中的 `CCSWITCH_IMAGE` 设为 `ghcr.io/kkkkeybird/codex-ccswitch:ccswitch-latest`，再按更新步骤拉取和重建。
 
 ```sh
 ./prepare.sh
